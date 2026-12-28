@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Advanced Java Interview Knowledge Base</title>
+<meta name="claude:search" content="A searchable knowledge base of tough, coding-focused advanced Java interview questions with answers. Readers filter by topic, search, and reveal each solution.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f3f6fa;--card:#fff;--ink:#14233b;--dim:#566580;--line:#d5deea;--acc:#1e5fbf;--code:#10203a;--ct:#e3edff}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1626;--card:#162136;--ink:#e6edf8;--dim:#9aabc6;--line:#2a3a57;--acc:#7db0ff;--code:#080e1a}}
+:root[data-theme="dark"]{--bg:#0e1626;--card:#162136;--ink:#e6edf8;--dim:#9aabc6;--line:#2a3a57;--acc:#7db0ff;--code:#080e1a}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+main{max-width:820px;margin:auto;padding:24px 16px}
+h1{font:700 2rem/1.2 Georgia,serif;margin:0 0 4px}
+p.sub{color:var(--dim);margin:0 0 16px}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 12px}
+input{width:100%}
+button{cursor:pointer;font-size:.9rem}
+button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc);font-weight:700}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:0 14px}
+summary{cursor:pointer;padding:12px 0;font-weight:600}
+summary small{display:block;color:var(--dim);font-weight:400}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);color:var(--ct);padding:12px;border-radius:6px;overflow-x:auto;font-size:.83rem;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<h1>Advanced Java interview knowledge base</h1>
+<p class="sub">Tough, coding-heavy questions. Try each one before opening the answer.</p>
+<input id="q" type="search" placeholder="Search questions, answers or code" aria-label="Search">
+<nav id="nav"></nav>
+<p class="sub" id="count"></p>
+<div id="list"></div>
+</main>
+<script>
+const r=String.raw,D=[];
+const add=(t,l,q,a,c)=>D.push({t,l,q,a,c});
+
+add("Concurrency","Hard","Print odd and even numbers alternately using two threads.","Guard a shared counter with one monitor. Wait in a loop to survive spurious wakeups.",r`class OddEven {
+  private int n = 1;
+  synchronized void print(int parity, int max) throws InterruptedException {
+    while (n <= max) {
+      while (n <= max && n % 2 != parity) wait();
+      if (n <= max) System.out.println(n++);
+      notifyAll();
+    }
+  }
+}
+// new Thread(() -> o.print(1, 10)) and (() -> o.print(0, 10)),
+// each wrapped in try/catch for InterruptedException`);
+
+add("Concurrency","Hard","Implement a bounded blocking queue without java.util.concurrent queues.","Two conditions on one lock let producers and consumers be signalled separately.",r`class BoundedQueue<T> {
+  private final Deque<T> q = new ArrayDeque<>();
+  private final int cap;
+  private final Lock lock = new ReentrantLock();
+  private final Condition notFull = lock.newCondition(), notEmpty = lock.newCondition();
+  BoundedQueue(int cap) { this.cap = cap; }
+  void put(T x) throws InterruptedException {
+    lock.lockInterruptibly();
+    try {
+      while (q.size() == cap) notFull.await();
+      q.addLast(x); notEmpty.signal();
+    } finally { lock.unlock(); }
+  }
+  T take() throws InterruptedException {
+    lock.lockInterruptibly();
+    try {
+      while (q.isEmpty()) notEmpty.await();
+      T x = q.removeFirst(); notFull.signal(); return x;
+    } finally { lock.unlock(); }
+  }
+}`);
+
+add("Concurrency","Medium","Why is this singleton broken, and how do you fix it?","Without volatile, another thread may see a non-null reference to a partly constructed object. Add volatile, or use the holder idiom below.",r`// Broken
+static Single s;
+static Single get() {
+  if (s == null) synchronized (Single.class) {
+    if (s == null) s = new Single();
+  }
+  return s;
+}
+// Fix: lazy and thread-safe through class initialization
+class Single {
+  private Single() {}
+  private static class Holder { static final Single I = new Single(); }
+  static Single get() { return Holder.I; }
+}`);
+
+add("Concurrency","Hard","Create a deadlock, then prevent it.","A deadlock needs a circular wait. Acquiring locks in one global order removes it.",r`// Deadlock: transfer(a,b) and transfer(b,a) run concurrently
+void transfer(Account from, Account to, long amt) {
+  synchronized (from) { synchronized (to) { move(from, to, amt); } }
+}
+// Fix: order by unique id
+void safeTransfer(Account from, Account to, long amt) {
+  Account first = from.id < to.id ? from : to;
+  Account second = first == from ? to : from;
+  synchronized (first) { synchronized (second) { move(from, to, amt); } }
+}`);
+
+add("Concurrency","Medium","Call three services in parallel, with a timeout and fallback for each.","Use your own executor for blocking I/O so the common pool isn’t starved. orTimeout does not stop the underlying task.",r`CompletableFuture<String> call(Supplier<String> s, ExecutorService ex) {
+  return CompletableFuture.supplyAsync(s, ex)
+      .orTimeout(2, TimeUnit.SECONDS)
+      .exceptionally(e -> "N/A");
+}
+var a = call(this::user, ex);
+var b = call(this::orders, ex);
+var c = call(this::offers, ex);
+CompletableFuture.allOf(a, b, c).join();
+String result = a.join() + b.join() + c.join();`);
+
+add("Concurrency","Medium","What does this print, and how do you fix it?","Usually less than 20000: count++ is a read, modify and write, and volatile gives visibility only. Use AtomicInteger, or LongAdder under heavy contention.",r`static volatile int count;
+Runnable r = () -> { for (int i = 0; i < 10_000; i++) count++; };
+Thread t1 = new Thread(r), t2 = new Thread(r);
+t1.start(); t2.start(); t1.join(); t2.join();
+System.out.println(count);`);
+
+add("Collections","Hard","Design an LRU cache with O(1) get and put.","LinkedHashMap in access order does it. It isn’t thread-safe. Expect a follow-up asking for a HashMap plus doubly linked list.",r`class LRU<K,V> extends LinkedHashMap<K,V> {
+  private final int cap;
+  LRU(int cap) { super(16, 0.75f, true); this.cap = cap; }
+  @Override protected boolean removeEldestEntry(Map.Entry<K,V> e) {
+    return size() > cap;
+  }
+}`);
+
+add("Collections","Medium","What happens when a HashMap key is mutated after insertion?","The entry stays in the bucket for the old hash, so lookups usually fail. Use immutable keys such as records with immutable fields.",r`List<Integer> key = new ArrayList<>(List.of(1));
+Map<List<Integer>, String> m = new HashMap<>();
+m.put(key, "x");
+key.add(2);
+System.out.println(m.get(key));  // null
+System.out.println(m.size());    // 1`);
+
+add("Collections","Medium","Remove even numbers while iterating. Why does the first version fail?","Modifying the list directly during a for-each trips the fail-fast iterator, typically with ConcurrentModificationException.",r`for (Integer x : list)
+  if (x % 2 == 0) list.remove(x);   // unsafe
+
+list.removeIf(x -> x % 2 == 0);     // correct`);
+
+add("Streams","Medium","Find the first non-repeating character in a string.","A LinkedHashMap keeps encounter order. This version works on code points.",r`Optional<String> first(String s) {
+  return s.codePoints().mapToObj(Character::toString)
+    .collect(Collectors.groupingBy(c -> c, LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 1)
+    .map(Map.Entry::getKey)
+    .findFirst();
+}`);
+
+add("Streams","Medium","Find the second highest salary in each department.","distinct handles ties. Departments with only one salary are left out.",r`record Emp(String dept, int salary) {}
+Map<String, Integer> out = new HashMap<>();
+emps.stream()
+  .collect(Collectors.groupingBy(Emp::dept,
+      Collectors.mapping(Emp::salary, Collectors.toList())))
+  .forEach((d, s) -> s.stream().distinct()
+      .sorted(Comparator.reverseOrder())
+      .skip(1).findFirst()
+      .ifPresent(v -> out.put(d, v)));`);
+
+add("Streams","Medium","What is printed?","Streams are lazy and process one element through the pipeline at a time: f1 m1 f2 m2. Nothing runs for 3 because limit short-circuits.",r`Stream.of(1, 2, 3)
+  .filter(x -> { System.out.print("f" + x + " "); return true; })
+  .map(x -> { System.out.print("m" + x + " "); return x; })
+  .limit(2)
+  .forEach(x -> {});`);
+
+add("Language traps","Medium","Predict the output.","true, false, true. Integer caches -128 to 127 by default, so 127 is the same object. Always compare values with equals.",r`Integer a = 127, b = 127, c = 128, d = 128;
+System.out.println(a == b);
+System.out.println(c == d);
+System.out.println(c.equals(d));`);
+
+add("Language traps","Medium","What does this method return?","It returns 2. A return in finally overrides the earlier return and would also swallow exceptions.",r`@SuppressWarnings("finally")
+static int f() {
+  try { return 1; }
+  finally { return 2; }
+}`);
+
+add("Language traps","Hard","What is printed by this constructor chain?","It prints 0. The overridden method runs from the parent constructor before the child’s field initializer. Don’t call overridable methods in constructors.",r`class A {
+  A() { show(); }
+  void show() {}
+}
+class B extends A {
+  int x = 5;
+  @Override void show() { System.out.println(x); }
+}
+new B();`);
+
+add("Language traps","Hard","Write an immutable class that holds a list and a date.","Make it final, copy mutable inputs, and expose no mutators. LocalDate is already immutable. List.copyOf rejects nulls and doesn’t deep-copy elements.",r`public record Order(String id, List<String> items, LocalDate date) {
+  public Order {
+    items = List.copyOf(items);
+  }
+}`);
+
+add("Coding","Hard","Longest substring without repeating characters.","Sliding window: O(n) time. Jump the left edge past the last occurrence.",r`int longest(String s) {
+  Map<Character,Integer> last = new HashMap<>();
+  int best = 0, left = 0;
+  for (int i = 0; i < s.length(); i++) {
+    Integer p = last.put(s.charAt(i), i);
+    if (p != null) left = Math.max(left, p + 1);
+    best = Math.max(best, i - left + 1);
+  }
+  return best;
+}`);
+
+add("Coding","Medium","Find the k largest elements in an array.","Keep a min-heap of size k: O(n log k) time, O(k) space. Assumes k ≥ 0.",r`int[] topK(int[] a, int k) {
+  PriorityQueue<Integer> h = new PriorityQueue<>();
+  for (int x : a) {
+    h.add(x);
+    if (h.size() > k) h.poll();
+  }
+  return h.stream().mapToInt(Integer::intValue).toArray(); // unordered
+}`);
+
+add("Coding","Hard","Merge k sorted linked lists.","A heap holds one head per list: O(N log k).",r`class Node { int val; Node next; }
+Node merge(List<Node> lists) {
+  var h = new PriorityQueue<Node>(Comparator.comparingInt(n -> n.val));
+  lists.stream().filter(Objects::nonNull).forEach(h::add);
+  Node dummy = new Node(), tail = dummy;
+  while (!h.isEmpty()) {
+    Node n = h.poll();
+    tail = tail.next = n;
+    if (n.next != null) h.add(n.next);
+  }
+  return dummy.next;
+}`);
+
+add("Coding","Hard","Write a token bucket rate limiter.","Refill lazily from elapsed time, so no background thread is needed. This limits one JVM only.",r`class RateLimiter {
+  private final double cap, perNano;
+  private double tokens;
+  private long last = System.nanoTime();
+  RateLimiter(int cap, double perSecond) {
+    this.cap = tokens = cap;
+    perNano = perSecond / 1e9;
+  }
+  synchronized boolean tryAcquire() {
+    long now = System.nanoTime();
+    tokens = Math.min(cap, tokens + (now - last) * perNano);
+    last = now;
+    if (tokens < 1) return false;
+    tokens--;
+    return true;
+  }
+}`);
+
+add("JVM","Hard","Where is the memory leak?","The static map keeps every session reachable. Remove entries on logout and use a cache with size or time limits. In production, compare heap dumps to find the retaining path.",r`class Sessions {
+  static final Map<String, byte[]> CACHE = new ConcurrentHashMap<>();
+  void login(String id) { CACHE.put(id, new byte[1_000_000]); }
+  // no logout or eviction
+}`);
+
+const bulk=(t,s)=>s.trim().split("\n").forEach(x=>{const [q,a,c]=x.split(" | ");add(t,"Medium",q,a,c)});
+bulk("Coding",r`
+Reverse a linked list. | Re-point each node in one pass: O(n) time, O(1) space. | Node p=null; while(h!=null){Node n=h.next; h.next=p; p=h; h=n;} return p;
+Detect a cycle in a linked list. | Floyd's fast and slow pointers meet if there is a cycle. | Node s=h,f=h; while(f!=null&&f.next!=null){s=s.next; f=f.next.next; if(s==f)return true;} return false;
+Check for balanced brackets. | Push the expected closer and match on pop. Assumes only bracket characters. | var d=new ArrayDeque<Character>(); for(char c:s.toCharArray()){if(c=='(')d.push(')'); else if(c=='[')d.push(']'); else if(c=='{')d.push('}'); else if(d.isEmpty()||d.pop()!=c)return false;} return d.isEmpty();
+Solve two sum in O(n). | Store each value's index and look for the complement. | var m=new HashMap<Integer,Integer>(); for(int i=0;i<a.length;i++){Integer j=m.get(t-a[i]); if(j!=null)return new int[]{j,i}; m.put(a[i],i);} return null;
+Find the maximum subarray sum. | Kadane's algorithm, for a non-empty array. | int cur=a[0],best=a[0]; for(int i=1;i<a.length;i++){cur=Math.max(a[i],cur+a[i]); best=Math.max(best,cur);}
+Binary search without overflow. | Compute the middle with an unsigned shift. | int l=0,h=a.length-1; while(l<=h){int m=(l+h)>>>1; if(a[m]<k)l=m+1; else if(a[m]>k)h=m-1; else return m;} return -1;
+Validate a binary search tree. | Pass down exclusive bounds. | boolean ok(Node n,long lo,long hi){return n==null||n.val>lo&&n.val<hi&&ok(n.left,lo,n.val)&&ok(n.right,n.val,hi);}
+Count ways to climb n stairs taking 1 or 2 steps. | Fibonacci with two variables. Overflows int for large n. | int a=1,b=1; for(int i=1;i<n;i++){int c=a+b; a=b; b=c;} return b;
+Check whether two strings are anagrams. | Sort and compare: O(n log n). | char[] x=s.toCharArray(),y=t.toCharArray(); Arrays.sort(x); Arrays.sort(y); return Arrays.equals(x,y);
+Merge overlapping intervals. | Sort by start, then extend the last interval. | Arrays.sort(v,Comparator.comparingInt(i->i[0])); var out=new ArrayList<int[]>(); for(int[] i:v){if(out.isEmpty()||out.getLast()[1]<i[0])out.add(i.clone()); else out.getLast()[1]=Math.max(out.getLast()[1],i[1]);}
+`);
+bulk("Streams",r`
+Count word frequency. | groupingBy with counting. | words.stream().collect(Collectors.groupingBy(w->w,Collectors.counting()));
+Flatten a list of lists. | flatMap joins the inner streams. | lists.stream().flatMap(List::stream).toList();
+Find duplicates in a list. | Set.add returns false for a repeat. Use only on a sequential stream. | var seen=new HashSet<Integer>(); list.stream().filter(x->!seen.add(x)).distinct().toList();
+Split numbers into even and odd. | partitioningBy always has both keys. | nums.stream().collect(Collectors.partitioningBy(n->n%2==0));
+Build a map when keys may repeat. | Without a merge function, toMap throws IllegalStateException. | items.stream().collect(Collectors.toMap(Item::key,Item::qty,Integer::sum));
+`);
+bulk("Concurrency",r`
+Wait for N workers to finish. | CountDownLatch is one-shot. Count down in finally. | var l=new CountDownLatch(3); ex.submit(()->{try{work();}finally{l.countDown();}}); l.await();
+Limit concurrent access to 5 callers. | Use a Semaphore and release in finally. | sem.acquire(); try{call();} finally{sem.release();}
+Run 10,000 blocking tasks cheaply. | Virtual threads suit blocking I/O, not CPU-bound work. Java 21+. | try(var ex=Executors.newVirtualThreadPerTaskExecutor()){tasks.forEach(ex::submit);}
+Update a ConcurrentHashMap counter atomically. | merge is atomic; get then put is not. | map.merge(key,1,Integer::sum);
+How should InterruptedException be handled? | Propagate it, or restore the interrupt flag. | catch(InterruptedException e){Thread.currentThread().interrupt();}
+`);
+bulk("Language traps",r`
+What does this print? | false then true: the concatenation at run time creates a new object. | String a="ab",b="a",c=b+"b"; System.out.println(a==c); System.out.println(a==c.intern());
+What is Math.abs(Integer.MIN_VALUE)? | It stays negative because the positive value doesn't fit in an int. | Math.abs(Integer.MIN_VALUE)
+Is 0.1+0.2==0.3? | No. Use BigDecimal built from strings for money. | new BigDecimal("0.1").add(new BigDecimal("0.2"))
+Which overload runs for print(null) with Object and String versions? | String, the most specific. Two unrelated types would be a compile error. | void print(Object o){} void print(String s){}
+Can you add to a List<? extends Number>? | Only null. Producer extends, consumer super. | List<? extends Number> n=new ArrayList<Integer>();
+How do sealed types help a switch? | The compiler checks exhaustiveness. Java 21+. | sealed interface S{} record C(double r)implements S{} record Q(double a)implements S{} double area(S s){return switch(s){case C c->Math.PI*c.r()*c.r(); case Q q->q.a()*q.a();};}
+`);
+bulk("JVM",r`
+Heap versus stack? | Objects generally live on the shared heap; each thread's stack holds frames with locals and references.
+What causes OutOfMemoryError: Metaspace? | Too many loaded classes, often a class loader leak or heavy class generation.
+What does G1 do differently? | It splits the heap into regions and collects those with the most garbage first, aiming for a pause target.
+What is escape analysis? | The JIT can remove allocations or locks for objects that never leave a method or thread.
+Why warm up before benchmarking? | Code starts interpreted and is JIT-compiled once hot. Use JMH.
+`);
+bulk("Spring and design",r`
+Why might @Transactional be ignored on a self-call? | Proxy-based AOP is bypassed when a method calls another on the same object. Move it to another bean.
+Which exceptions roll back a Spring transaction by default? | RuntimeException and Error, not checked exceptions. | @Transactional(rollbackFor=Exception.class)
+What is the N+1 query problem? | One query loads parents, then one more runs per parent. Use a fetch join or entity graph. | select distinct o from Order o join fetch o.items
+Implement the strategy pattern with lambdas. | Map each choice to a function. | Map<String,IntBinaryOperator> ops=Map.of("add",Integer::sum,"max",Math::max);
+`);
+bulk("Core Java",r`
+== versus equals? | == compares references or primitive values; equals compares logical content if overridden.
+What is the hashCode contract? | Equal objects must have equal hash codes.
+Why is String immutable? | It enables pooling, safe sharing and a cached hash code.
+StringBuilder versus StringBuffer? | StringBuffer is synchronized; StringBuilder is not.
+final, finally and finalize? | Modifier, cleanup block, and a deprecated cleanup method.
+Checked versus unchecked exceptions? | Checked must be caught or declared; runtime exceptions need not be.
+What does try-with-resources do? | Closes AutoCloseable resources in reverse order.
+What are suppressed exceptions? | Exceptions from close kept on the primary exception.
+Abstract class versus interface? | A class can hold instance state; a type can implement many interfaces.
+How are default method conflicts resolved? | The class wins, then the most specific interface, otherwise you must override.
+Overloading versus overriding? | Overloading is chosen at compile time, overriding at run time.
+Can static methods be overridden? | No, they are hidden.
+Is Java pass by reference? | No. References are passed by value.
+What is type erasure? | Most generic type information is removed at compile time.
+Why no new T()? | The type argument is unknown at run time; pass a Supplier.
+What does PECS mean? | Producer extends, consumer super.
+Shallow versus deep copy? | Shallow copies references; deep copies the referenced objects too.
+What is a record? | A concise, shallowly immutable data carrier.
+What is a sealed class? | It restricts which types may extend it.
+What does var do? | Infers a local variable's static type.
+What is a marker interface? | An interface without methods that tags a type.
+What does transient mean? | The field is skipped by default serialization.
+What is serialVersionUID for? | Checking class compatibility during deserialization.
+Static nested versus inner class? | An inner class holds a reference to its outer instance.
+Why prefer enum singletons? | They handle serialization and reflection safely.
+`);
+bulk("Collections",r`
+ArrayList versus LinkedList? | ArrayList has fast indexing and locality; LinkedList must traverse.
+How does HashMap handle collisions? | Chains, converted to trees when long and the table is large enough.
+Default HashMap load factor? | 0.75.
+HashMap versus Hashtable? | Hashtable is synchronized and rejects nulls.
+Why no nulls in ConcurrentHashMap? | get could not distinguish absent from null under concurrency.
+HashSet internals? | It is backed by a HashMap.
+TreeMap complexity? | O(log n) for get, put and remove.
+How does TreeSet detect duplicates? | By compareTo or the comparator returning zero.
+Comparable versus Comparator? | Natural order inside the class versus external ordering.
+What is a fail-fast iterator? | It throws on detected structural modification, on a best-effort basis.
+When to use CopyOnWriteArrayList? | Many reads and very few writes.
+List.of versus Arrays.asList? | List.of is unmodifiable; asList allows set but not resizing.
+Is unmodifiableList immutable? | No, it is a view of the original.
+Why ArrayDeque over Stack? | No synchronization overhead and a cleaner deque API.
+Is PriorityQueue iteration sorted? | No, only repeated poll gives order.
+What is WeakHashMap? | Entries can be removed once keys are only weakly reachable.
+When to use EnumMap? | For enum keys; it is compact and fast.
+What is IdentityHashMap? | It compares keys by reference.
+LinkedHashMap order? | Insertion order by default, optionally access order.
+How does ArrayList grow? | In OpenJDK, by about 1.5 times.
+`);
+bulk("Concurrency",r`
+start versus run? | start creates a new thread; run is an ordinary call.
+Runnable versus Callable? | Callable returns a value and may throw checked exceptions.
+sleep versus wait? | wait releases the monitor; sleep does not.
+What does volatile guarantee? | Visibility and ordering, not compound atomicity.
+What is happens-before? | A rule ensuring one action's effects are visible to another.
+synchronized versus ReentrantLock? | The lock adds tryLock, interruptibility and multiple conditions.
+What is CAS? | Atomically update only if the current value matches the expected one.
+What is the ABA problem? | A value changes and returns unnoticed; use a version stamp.
+What is livelock? | Threads keep reacting but make no progress.
+What is starvation? | A thread is repeatedly denied resources.
+ThreadLocal risk in pools? | Values persist on reused threads; call remove.
+submit versus execute? | submit captures exceptions in a Future.
+Risk of newFixedThreadPool? | Its queue is effectively unbounded.
+What is CallerRunsPolicy? | The submitting thread runs rejected tasks, giving back-pressure.
+How to size a CPU-bound pool? | Start near the number of cores, then measure.
+shutdown versus shutdownNow? | The first drains queued work; the second attempts to interrupt.
+thenApply versus thenCompose? | Map a value versus flatten a dependent future.
+What is ForkJoinPool work stealing? | Idle workers take tasks from others.
+CyclicBarrier versus CountDownLatch? | A barrier is reusable.
+What is a ReadWriteLock? | Shared readers, exclusive writer.
+What is StampedLock? | A non-reentrant lock with optimistic reads.
+What is false sharing? | Threads contend over different data in one cache line.
+`);
+bulk("Streams",r`
+Intermediate versus terminal operations? | Intermediate ones are lazy; a terminal one starts execution.
+Can a stream be reused? | No.
+map versus flatMap? | One-to-one versus flattening many results.
+findFirst versus findAny? | findAny may return any element, useful in parallel.
+orElse versus orElseGet? | orElse evaluates its argument eagerly.
+When to use parallel streams? | Large, independent CPU work, after measuring.
+reduce versus collect? | Immutable combination versus mutable accumulation.
+What is a functional interface? | An interface with one abstract method.
+What does effectively final mean? | A local never reassigned, so lambdas can capture it.
+Why use IntStream? | It avoids boxing.
+When not to use Optional? | Generally avoid it for fields and parameters.
+What does peek do? | Observes elements, mainly for debugging; it may be skipped.
+`);
+bulk("JVM",r`
+JDK, JRE and JVM? | Development kit, runtime environment and virtual machine.
+Class loading phases? | Loading, linking and initialization.
+What is parent delegation? | A loader asks its parent before loading a class itself.
+ClassNotFoundException versus NoClassDefFoundError? | A failed explicit lookup versus a missing or failed definition at run time.
+What are GC roots? | Starting points such as thread stacks and static references.
+What is generational GC? | It collects short-lived objects separately and often.
+What is ZGC for? | Very short pauses, even on large heaps.
+Soft, weak and phantom references? | Cleared under memory pressure, when weakly reachable, and for post-death cleanup.
+Does System.gc force collection? | No, it is a request.
+Common cause of StackOverflowError? | Unbounded recursion.
+How to find a deadlock? | Take a thread dump with jstack or jcmd.
+What do -Xms and -Xmx set? | Initial and maximum heap size.
+`);
+bulk("Spring and design",r`
+What is dependency injection? | Dependencies are supplied from outside.
+Why constructor injection? | Required dependencies are explicit and can be final.
+Default Spring bean scope? | Singleton per container.
+Are singleton beans thread-safe? | Not automatically.
+@Component versus @Bean? | Class scanning versus a factory method.
+What does @SpringBootApplication combine? | Configuration, auto-configuration and component scanning.
+@Controller versus @RestController? | The latter writes return values to the response body.
+Lazy versus eager loading? | Fetch on access versus fetch with the parent.
+Optimistic versus pessimistic locking? | Version checks versus database locks.
+What are ACID properties? | Atomicity, consistency, isolation, durability.
+Why use PreparedStatement? | Bound parameters prevent SQL injection in values.
+What is idempotency? | Repeating a request has the same effect as one.
+What is a circuit breaker? | It stops calls to a failing dependency for a while.
+What is the Saga pattern? | Local transactions with compensating actions.
+What is SOLID's Liskov rule? | Subtypes must be safely usable as their base type.
+Factory versus builder? | Choosing what to create versus assembling it step by step.
+Observer pattern? | Subscribers are notified of changes.
+Decorator versus proxy? | Adding behavior versus controlling access.
+`);
+bulk("Coding",r`
+Reverse a string. | Use StringBuilder reverse.
+Check a palindrome. | Compare characters from both ends.
+Find a missing number from 0 to n. | XOR all indexes and values.
+Find the single unpaired number. | XOR everything.
+Rotate an array by k. | Reverse all, then each part, using k modulo n.
+Move zeros to the end. | Write non-zeros forward, then fill zeros.
+Merge two sorted arrays. | Use two pointers.
+Find the middle of a linked list. | Use slow and fast pointers.
+Remove the nth node from the end. | Keep two pointers n apart, with a dummy head.
+Tree height? | One plus the larger child height.
+Level order traversal? | Breadth-first search with a queue.
+Lowest common ancestor in a BST? | Descend until the two values split.
+Kth smallest in a BST? | Count during in-order traversal.
+Count islands in a grid? | Run DFS or BFS from each unvisited land cell.
+Topological sort? | Repeatedly remove nodes with zero in-degree.
+Shortest path, unweighted graph? | Breadth-first search.
+Shortest path, non-negative weights? | Dijkstra with a priority queue.
+Group anagrams? | Map each sorted word to a list.
+Longest common prefix? | Shrink the prefix until every word starts with it.
+Product of array except self? | Multiply prefix and suffix products.
+Minimum coins for an amount? | Dynamic programming over amounts.
+Longest increasing subsequence? | Binary search on smallest tails: O(n log n).
+Best single stock trade? | Track the lowest price and best profit.
+Sliding window maximum? | Keep a decreasing deque of indexes.
+Stack with constant-time minimum? | Store the current minimum with each element.
+Queue from two stacks? | Move items to the output stack only when it is empty.
+Generate all subsets? | Backtrack, choosing or skipping each item.
+Generate permutations? | Backtrack with a used array.
+Greatest common divisor? | Euclid's remainder method.
+List primes up to n? | Sieve of Eratosthenes.
+Median of a data stream? | Balance a max-heap and a min-heap.
+Count subarrays with sum k? | Store prefix-sum frequencies in a map.
+Majority element? | Boyer-Moore voting, then verify if not guaranteed.
+Trapping rain water? | Two pointers with left and right maxima.
+Search a rotated sorted array? | Binary search the sorted half; assumes distinct values.
+Design a trie. | Each node holds child links and an end flag.
+Sort 0s, 1s and 2s? | Dutch national flag three-pointer method.
+Three sum? | Sort, fix one value, use two pointers and skip duplicates.
+Next greater element? | Use a monotonic stack.
+Copy a list with random pointers? | Map old nodes to new ones.
+Serialize a binary tree? | Preorder with null markers.
+Find connected components dynamically? | Use union-find with path compression.
+Edit distance? | Dynamic programming over two prefixes.
+Spiral matrix traversal? | Shrink four boundaries.
+Kth largest element on average O(n)? | Quickselect.
+`);
+const $=id=>document.getElementById(id);
+let topic="All";
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+for(const t of ["All",...new Set(D.map(d=>d.t))]){
+  const b=el("button",t);b.setAttribute("aria-pressed",t==topic);
+  b.onclick=()=>{topic=t;for(const x of $("nav").children)x.setAttribute("aria-pressed",x==b);show()};
+  $("nav").append(b);
+}
+for(const d of D){
+  const x=d.node=document.createElement("details"),s=el("summary",d.q),pre=document.createElement("pre");
+  s.append(el("small",d.t+", "+d.l.toLowerCase()));
+  pre.append(el("code",d.c));
+  x.append(s,...(d.c?[pre]:[]),el("p",d.a));
+  $("list").append(x);
+}
+function show(){
+  const k=$("q").value.toLowerCase();let n=0;
+  for(const d of D){
+    const ok=(topic=="All"||d.t==topic)&&(d.q+d.a+d.c).toLowerCase().includes(k);
+    d.node.hidden=!ok;n+=ok;
+  }
+  $("count").textContent=n?n+" questions":"No matches. Try another word or choose All.";
+}
+$("q").oninput=show;show();
+</script>
+</body>
+</html>
